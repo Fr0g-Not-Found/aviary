@@ -1,0 +1,22 @@
+// An administrator provisions one system template per approved account.
+// Never authorize template edits, daemon reloads or arbitrary unit commands.
+polkit.addRule(function(action, subject) {
+    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(subject.user) || subject.user === "root")
+        return;
+    var prefix = "aviary-" + subject.user + "@";
+    function ownInstance(unit) {
+        return typeof unit === "string" && unit.indexOf(prefix) === 0 &&
+            /^[a-z][a-z0-9-]{0,23}\.service$/.test(unit.slice(prefix.length));
+    }
+    // Only a daemon running inside the matching hardened system service
+    // may configure resolved. Older polkit versions fall back to host policy.
+    if (!ownInstance(subject.system_unit) || subject.no_new_privileges !== true)
+        return;
+    var dns = "org.freedesktop.resolve1.";
+    var operations = [
+        "set-dns-servers", "set-domains", "set-default-route",
+        "set-dnssec", "set-dns-over-tls", "revert"
+    ];
+    if (action.id.indexOf(dns) === 0 && operations.indexOf(action.id.slice(dns.length)) !== -1)
+        return polkit.Result.YES;
+});

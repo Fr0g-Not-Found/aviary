@@ -1,0 +1,84 @@
+name: Arch stable release
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: vars.ARCH_BUILD_ENABLED == 'true' && !github.event.release.prerelease && !github.event.release.draft
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      REPOSITORY: ${{ github.repository }}
+      SPDX_LICENSE: ${{ vars.SPDX_LICENSE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate stable tag and fetch public source
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s LICENSE
+          test -n "$SPDX_LICENSE"
+          mkdir bundle
+          curl -fLsS --proto '=https' --retry 3 -o "bundle/aviary-${TAG#v}.tar.gz" \
+            "https://github.com/$REPOSITORY/archive/refs/tags/$TAG.tar.gz"
+      - name: Build and test as an unprivileged Arch user
+        run: |
+          docker run --rm -e TAG -e REPOSITORY -e SPDX_LICENSE \
+            -v "$PWD/packaging/arch:/recipe:ro" -v "$PWD/bundle:/build" \
+            archlinux:base-devel bash -euc '
+              pacman -Syu --needed --noconfirm go iproute2
+              useradd -m builder
+              chown builder /build
+              cd /build
+              runuser -u builder -- bash /recipe/prepare.sh
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aur-recipe
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            bundle/PKGBUILD
+            bundle/.SRCINFO
+
+  publish:
+    needs: build
+    if: vars.AUR_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: aur
+    concurrency: aur-aviary
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aur-recipe
+          path: recipe
+      - name: Submit verified recipe to AUR
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          : "${AUR_SSH_KEY:?}" "${AUR_KNOWN_HOSTS:?}" "${AUR_GIT_NAME:?}" "${AUR_GIT_EMAIL:?}"
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -f "$keys/key" "$keys/hosts"; rmdir "$keys"' EXIT
+          printf '%s\n' "$AUR_SSH_KEY" >"$keys/key"
+          printf '%s\n' "$AUR_KNOWN_HOSTS" >"$keys/hosts"
+          unset AUR_SSH_KEY AUR_KNOWN_HOSTS
+          export GIT_SSH_COMMAND="ssh -i $keys/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keys/hosts"
+          git clone ssh://aur@aur.archlinux.org/aviary.git aur
+          install -m644 recipe/PKGBUILD recipe/.SRCINFO aur/
+          cd aur
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet && exit 0
+          git -c user.name="$AUR_GIT_NAME" -c user.email="$AUR_GIT_EMAIL" commit -m "Update aviary to $TAG"
+          git push origin HEAD:master

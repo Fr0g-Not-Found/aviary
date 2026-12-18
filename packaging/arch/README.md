@@ -1,0 +1,65 @@
+# Aviary on Arch Linux
+
+The Arch package includes the Aviary CLI and a polkit rule for private DNS. The desktop client is optional.
+
+## Contents
+
+- [Install from a release](#install-from-a-release)
+- [Network permissions](#network-permissions)
+- [Build a release](#build-a-release)
+- [Review the package](#review-the-package)
+- [Publish to the AUR](#publish-to-the-aur)
+
+## Install from a release
+
+For releases with a successful Arch build, the workflow provides the same package recipe used for the AUR.
+
+1. Install `base-devel` and the NetBird CLI. The AUR package `netbird-bin` provides `netbird`.
+2. Sign in to GitHub and open **Actions → Arch stable release** in the Aviary repository.
+3. Choose the run for the release tag and [download the `aur-recipe` artifact](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). Extract the ZIP file.
+4. Review `PKGBUILD`. Check the source URL and release version, then run the following commands as your normal user in the extracted directory.
+
+```sh
+makepkg -si
+aviary help
+```
+
+The artifact contains a build recipe. `makepkg` downloads the tagged source, checks its SHA-256 digest, runs the Go tests and asks pacman to install the package.
+
+## Network permissions
+
+Aviary leaves the NetBird executable unchanged. File capabilities and polkit rules from other packages remain in effect. Check `getcap /usr/bin/netbird` and review the package that owns any existing permission hooks.
+
+When you first run `aviary up` or `aviary enable`, `pkexec` requests approval for a systemd template under `/etc/systemd/system`. Only approve accounts you trust to manage routes, firewall rules and DNS for the whole computer.
+
+An administrator can also run `sudo /usr/bin/aviary service authorize alex` for the Linux account `alex`. This creates `aviary-alex@.service`. The installed binary must be root-owned. The service checks the account name and numeric UID at startup. Use a regular account with the default state directory. Each additional Linux account requires separate approval.
+
+The [service configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) limits the service to `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_NET_BIND_SERVICE`. The launcher checks the instance, drops ambient privileges for route lookups and replaces itself with NetBird. Normal CLI and desktop use receives no capabilities from Aviary. Service management follows the host’s administrator policy.
+
+The [polkit rule](https://man.archlinux.org/man/polkit.8.en) authorizes the matching system service to update per-link DNS through systemd-resolved. It checks the service identity and `NoNewPrivileges`. Older polkit versions without these properties use the host’s usual policy. Verify private DNS by resolving a peer name on each network. The rule does not restrict updates to a particular interface.
+
+Before removing the package or retiring an account, disable and stop each instance. Check `systemctl list-units 'aviary-alex@*'` and `systemctl list-unit-files 'aviary-alex@*'` for remaining services. Run `sudo /usr/bin/aviary service revoke alex` and confirm the account is gone from `aviary service approvals`. Removing the template leaves the account’s profiles intact. Do this before reusing a username or UID.
+
+## Build a release
+
+The build and AUR publication jobs are disabled by default. To enable builds, make sure GitHub can serve the tagged source archive publicly and the repository includes the MIT license. Set the repository variables `SPDX_LICENSE` to `MIT` and `ARCH_BUILD_ENABLED` to `true`. Leave `AUR_PUBLISH_ENABLED` unset for the first build.
+
+Publish a stable GitHub release with a tag in the form `vX.Y.Z`. The workflow downloads the source archive, calculates its SHA-256 checksum and runs `makepkg` as an unprivileged user in an Arch container. The build runs the Go tests and uploads `PKGBUILD` and `.SRCINFO` as the `aur-recipe` artifact.
+
+## Review the package
+
+Check the package name, source URL, version, license and checksum in the generated files. The container skips dependency checks. Review the generated recipe and package with `namcap`, then verify the runtime dependencies on a clean Arch system. Check which permissions the NetBird executable has after installation and after an upgrade. Some Arch providers declare an unversioned `netbird` dependency. Confirm compatibility with the installed client, including the routing and firewall settings tested with 0.85.1.
+
+Run `node tests/policy.js` to check DNS and service authorization against simulated subjects. On a clean system, test first-use approval, denial and separate Linux accounts. Verify that the service has the expected capabilities and the shared executable retains its original permissions across NetBird upgrades.
+
+Test sign-in with two accounts, route selection, DNS resolution and NetBird UI switching. Repeat the network checks after a service restart and a fresh login.
+
+## Publish to the AUR
+
+Check that the `aviary` package name is available or already belongs to you. Configure a [required reviewer](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) for the GitHub environment named `aur`. Restrict the environment to release tags matching `v*` and verify that the approval rule is active before enabling publication.
+
+Set `AUR_GIT_NAME` and `AUR_GIT_EMAIL` to the identity you want on public package commits. Store the dedicated SSH private key in the `AUR_SSH_KEY` environment secret and the verified AUR SSH host keys in `AUR_KNOWN_HOSTS`.
+
+For the first AUR submission, review `PKGBUILD` and `.SRCINFO` from the build artifact and [submit the package](https://wiki.archlinux.org/title/AUR_submission_guidelines) under your AUR account. Verify that the new listing points to this repository.
+
+Set `AUR_PUBLISH_ENABLED` to `true` for subsequent stable releases. Review the new artifact and confirm that the version is newer than the current AUR package before approving the publish job. The job submits only `PKGBUILD` and `.SRCINFO`.
