@@ -23,9 +23,16 @@ Aviary requires Linux, iproute2 and the NetBird CLI. Install the official NetBir
 
 ### Arch Linux
 
-The AUR packages `netbird-bin` and `netbird-ui-bin` provide the CLI and desktop client. You can [build Aviary from an Arch release recipe](packaging/arch/README.md#install-from-a-release).
+Install [aviary](https://aur.archlinux.org/packages/aviary) from the AUR with your preferred helper.
 
-If the `aviary` package is listed in the AUR, verify that it links to this repository before installing it with `paru -S aviary`.
+| Helper | Command |
+| --- | --- |
+| yay | `yay -S aviary` |
+| paru | `paru -S aviary` |
+
+The `netbird-bin` package provides the required NetBird CLI. For the official desktop client, install `netbird-ui-bin` as well.
+
+To install without an AUR helper, [build the package with makepkg](packaging/arch/README.md#install-from-a-release).
 
 ### Other Linux distributions
 

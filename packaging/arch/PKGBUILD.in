@@ -1,11 +1,12 @@
+# Maintainer: unfoundfrog
 pkgname=aviary
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Manage independent NetBird connections'
+pkgdesc='Run multiple NetBird connections at once and switch the NetBird UI between them'
 arch=('x86_64' 'aarch64')
 url='https://github.com/@REPOSITORY@'
 license=('@SPDX@')
-depends=('netbird' 'iproute2' 'polkit' 'util-linux')
+depends=('glibc' 'netbird' 'iproute2' 'polkit' 'util-linux')
 optdepends=('systemd: manage NetBird services'
             'glib2: switch the NetBird UI over D-Bus'
             'netbird-ui: open the official NetBird desktop client for a selected instance')
@@ -16,7 +17,8 @@ sha256sums=('@SHA256@')
 build() {
     cd "$srcdir/${url##*/}-$pkgver"
     export GOTOOLCHAIN=local GOPROXY=off
-    go build -trimpath -buildmode=pie -buildvcs=false -mod=readonly -o aviary ./cmd/aviary
+    go build -trimpath -buildmode=pie -buildvcs=false -mod=readonly \
+        -ldflags="-linkmode=external -extldflags '$LDFLAGS'" -o aviary ./cmd/aviary
 }
 
 check() {
