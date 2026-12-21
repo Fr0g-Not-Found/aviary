@@ -1,6 +1,4 @@
-// aviary-launch is the only file-capability entry point. Build with CGO_ENABLED=0.
-// Its entire input is one instance name. The caller cannot select a program,
-// a command line, a home directory or an environment for the daemon.
+// Command aviary-launch starts a registered NetBird instance with network capabilities.
 package main
 
 import (
@@ -22,8 +20,6 @@ import (
 )
 
 func main() {
-	// The CLI supplies a close-on-exec error channel. Never leak inherited
-	// descriptors into the daemon. RunDaemon separately preserves its locks.
 	report := os.Stderr
 	var st syscall.Stat_t
 	if syscall.Fstat(3, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFIFO {
@@ -56,7 +52,6 @@ func run(args []string) error {
 			syscall.CloseOnExec(n)
 		}
 	}
-	// File mode is the kernel gate. Refuse a mispackaged or copied helper too.
 	group, err := user.LookupGroup("aviary")
 	if err != nil {
 		return errors.New("missing aviary group")
@@ -111,8 +106,7 @@ func run(args []string) error {
 	return errors.New("unknown Aviary instance")
 }
 
-// File capabilities are not inherited by ip. Ambient grants are set only
-// on the thread that replaces this process with the fixed NetBird command.
+// Run ip before raising ambient capabilities so it cannot inherit them.
 func lookup(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()

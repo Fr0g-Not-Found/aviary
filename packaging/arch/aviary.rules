@@ -15,8 +15,7 @@ polkit.addRule(function(action, subject) {
     ];
     if (action.id.indexOf(dns) !== 0 || operations.indexOf(action.id.slice(dns.length)) === -1)
         return;
-    // Launcher instances have no dedicated system unit. The administrator
-    // trusts members of the launcher group with these host-wide DNS actions.
+    // The group grant applies to every interface.
     if ((ownInstance(subject.system_unit) && subject.no_new_privileges === true) ||
         subject.isInGroup("aviary"))
         return polkit.Result.YES;

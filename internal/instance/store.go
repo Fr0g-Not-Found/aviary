@@ -276,8 +276,7 @@ func (s Store) Archive(c Config) (string, error) {
 	return dest, nil
 }
 
-// UseLauncher updates only the registration under both lifecycle locks.
-// Preserve profile files, keys, slot, routing mode and management address.
+// UseLauncher changes the registration in place. The caller must hold the store lock.
 func (s Store) UseLauncher(c Config) error {
 	lock, err := s.LockInstance(c)
 	if err != nil {

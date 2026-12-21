@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Exercise the packaged rule on a private system bus and isolated links.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 exec unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc bash -eu <<'LAB'
@@ -54,7 +53,7 @@ add_link() {
 }
 add_link 1
 add_link 2
-# Use the same noninteractive resolve1.Link methods as NetBird.
+# Match NetBird's noninteractive D-Bus calls.
 link() {
     local index path
     index=$(ip -o link show dev "avi$1" | cut -d: -f1)
@@ -72,7 +71,6 @@ for i in {1..50}; do
 done
 deny "${other[@]}" resolvectl --no-ask-password dns avi2 192.0.2.2
 deny "${member[@]}" resolvectl --no-ask-password llmnr avi1 no
-# Two different local DNS servers answer only for their own domain.
 python3 -u - <<'PY' &
 import select, socket, struct
 listeners = {}

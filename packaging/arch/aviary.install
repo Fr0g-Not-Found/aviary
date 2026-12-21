@@ -1,5 +1,4 @@
-# Install the launcher locked to root first. Set capabilities last because
-# replacing the file or changing its ownership clears the capability xattr.
+# Run setcap last because chown clears file capabilities.
 post_install() {
     local helper=/usr/lib/aviary/aviary-launch
     if ! getent group aviary >/dev/null; then

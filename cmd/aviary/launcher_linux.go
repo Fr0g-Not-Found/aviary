@@ -33,8 +33,7 @@ func checkLauncher(store instance.Store) error {
 	return nil
 }
 
-// File descriptor 3 reports startup errors and closes when the launcher
-// becomes NetBird. The daemon has its own session and no terminal handles.
+// A successful exec closes fd 3. Startup errors come back through the pipe.
 func startLauncher(ctx context.Context, name string) error {
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -72,8 +71,6 @@ func startLauncher(ctx context.Context, name string) error {
 	return nil
 }
 
-// Identify the daemon from the private socket, never from a saved PID.
-// Pin the process before checking its command and sending a signal.
 func stopLauncher(ctx context.Context, store instance.Store, c instance.Config) error {
 	socket := filepath.Join(store.State(c), "daemon.sock")
 	conn, err := net.DialTimeout("unix", socket, 2*time.Second)
@@ -135,7 +132,6 @@ func stopLauncher(ctx context.Context, store instance.Store, c instance.Config) 
 	}
 }
 
-// Conversion is explicit. Never disable, stop or take over a boot service.
 func useLauncher(ctx context.Context, store instance.Store, c instance.Config) error {
 	if err := checkLauncher(store); err != nil {
 		return err

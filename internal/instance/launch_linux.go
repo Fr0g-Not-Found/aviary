@@ -11,8 +11,7 @@ import (
 	"syscall"
 )
 
-// A kernel-held lease prevents two users from claiming the same slot or
-// advanced table concurrently, including during startup before links exist.
+// Lease reserves a slot or routing table before the interface exists.
 func Lease(name string) (*os.File, error) {
 	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -66,8 +65,7 @@ func GuardTable(ctx context.Context, ip IPQuery) error {
 	return nil
 }
 
-// RunDaemon enforces the same startup guards for every service manager.
-// prepare runs only after all inspections, immediately before exec.
+// RunDaemon holds the instance and routing locks across exec.
 func (store Store) RunDaemon(ctx context.Context, c Config, ip IPQuery, prepare func() error) error {
 	lock, err := store.LockInstance(c)
 	if err != nil {

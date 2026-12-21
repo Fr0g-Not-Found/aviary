@@ -82,7 +82,6 @@ func (s Store) DaemonArgs(c Config) []string {
 	return []string{"/usr/bin/netbird", "service", "run", "--config", filepath.Join(s.State(c), "default.json"), "--daemon-addr", s.Address(c), "--log-file", "console"}
 }
 
-// execDaemon hands the launcher's PID and signals directly to NetBird.
 func (s Store) execDaemon(c Config, prepare func() error, locks ...*os.File) error {
 	config := filepath.Join(s.State(c), "default.json")
 	st, err := os.Lstat(config)

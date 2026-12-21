@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# File capabilities exist only on a temporary filesystem in a new user namespace.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z ${AVIARY_TEST_PACKAGE:-} ]]; then test -x .build/aviary && test -x .build/aviary-launch; fi
@@ -49,14 +48,12 @@ chroot /tmp /usr/bin/env -i PATH=/usr/bin:/bin /bin/bash -ec '
     setcap -r /usr/lib/aviary/aviary-launch
     post_upgrade
 '
-# Mirror the distribution's newgrp in the disposable UID namespace.
 install -m4755 /usr/bin/newgrp /tmp/newgrp
 mount --bind /tmp/newgrp /tmp/real/bin/newgrp
-# Simulate a declined request without access to the desktop auth agent.
+# pkexec returns 126 when the user cancels.
 printf '#!/bin/sh\nexit 126\n' >/tmp/deny
 chmod +x /tmp/deny
 mount --bind /tmp/deny /tmp/real/bin/pkexec
-# Only the migration test may query the old system manager.
 cat >/tmp/systemctl <<'CONTROL'
 #!/bin/sh
 test "$*" = "--system show --property=ActiveState,UnitFileState,LoadState aviary-lab@old.service" || exit 10
@@ -150,7 +147,6 @@ for n in ["lab","second"]:
     run("/aviary","remove",n)
 assert not sp.check_output(["getcap","/usr/bin/netbird","/aviary"])
 print("OK: stop, archive and unchanged NetBird and CLI permissions")
-# Exercise the ordinary up command in a namespace without outbound networking.
 run("/aviary","add","--management-url","https://127.0.0.1:1","offline")
 proc=sp.Popen(["setpriv","--reuid=1000","--regid=1000","--groups=1500","/usr/bin/env","/aviary","up","offline"],
               start_new_session=True,stdout=sp.DEVNULL,stderr=sp.DEVNULL)

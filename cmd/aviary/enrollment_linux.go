@@ -17,8 +17,6 @@ import (
 
 const launcherGroup = "aviary"
 
-// The privileged enrollment entry point accepts no username, group or file
-// arguments. pkexec provides the real caller's UID after authentication.
 func enrollCaller(ctx context.Context) error {
 	uid := os.Getenv("PKEXEC_UID")
 	if os.Getuid() != 0 || os.Geteuid() != 0 || !regularUID(uid) {
@@ -31,7 +29,7 @@ func enrollCaller(ctx context.Context) error {
 	if err := verifyLauncher(); err != nil {
 		return err
 	}
-	// Only enroll an exact local account. Reject directory-service aliases.
+	// LookupId can also return directory accounts.
 	data, err := os.ReadFile("/etc/passwd")
 	if err != nil {
 		return err
@@ -109,8 +107,7 @@ func launcherCommand(ctx context.Context, name string) (*exec.Cmd, error) {
 			return nil, errors.New("aviary membership not yet available. Log out and back in")
 		}
 	}
-	// The current desktop still has its original supplementary groups. Refresh
-	// only the launch process. The name above allows just [a-z][a-z0-9-]*.
+	// The login session still has the old group list. ValidName keeps the shell argument safe.
 	command := "exec " + launcher + " " + name
 	if syscall.Access("/usr/bin/sg", 1) == nil {
 		return exec.Command("/usr/bin/sg", launcherGroup, "-c", command), nil
