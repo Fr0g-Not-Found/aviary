@@ -42,6 +42,7 @@ type Config struct {
 	Server         string `json:"management_url"`
 	Slot           int    `json:"slot"`
 	Account        string `json:"service_account,omitempty"`
+	Launcher       bool   `json:"launcher,omitempty"` // Also external so older CLIs never create a second service.
 	External       bool   `json:"external,omitempty"`
 	Legacy         bool   `json:"legacy_routing"`
 }
@@ -58,6 +59,19 @@ func (c Config) prefix() string {
 	}
 	return "aviary"
 }
+func (c Config) Manager() string {
+	switch {
+	case c.Launcher:
+		return "launcher"
+	case c.External:
+		return "external"
+	case c.Account != "":
+		return "systemd"
+	default:
+		return "systemd-user"
+	}
+}
+
 func (c Config) Interface() string { return fmt.Sprintf("%s%d", c.prefix()[:3], c.Slot) }
 func (c Config) Port() int         { return 52820 + c.Slot }
 func (c Config) Unit() string {
@@ -79,6 +93,9 @@ var nameRE = regexp.MustCompile("^[a-z][a-z0-9-]{0,23}$")
 
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 func (s Store) validate(c Config) error {
+	if c.Launcher && !c.External {
+		return errors.New("launcher registration requires external mode")
+	}
 	if c.Account != "" && (c.External || !ValidAccount(c.Account)) {
 		return errors.New("invalid system service account")
 	}
@@ -257,4 +274,30 @@ func (s Store) Archive(c Config) (string, error) {
 		return "", errors.Join(err, os.Rename(dest, s.State(c)))
 	}
 	return dest, nil
+}
+
+// UseLauncher updates only the registration under both lifecycle locks.
+// Preserve profile files, keys, slot, routing mode and management address.
+func (s Store) UseLauncher(c Config) error {
+	lock, err := s.LockInstance(c)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	c.Account = ""
+	c.External, c.Launcher = true, true
+	data, err := json.MarshalIndent(registration{Config: c, RoutingGuard: !c.Legacy}, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(s.State(c), ".registration-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(append(data, '\n'))
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(s.State(c), "instance.json"))
 }

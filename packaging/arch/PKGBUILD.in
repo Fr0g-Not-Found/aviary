@@ -6,7 +6,8 @@ pkgdesc='Run multiple NetBird connections at once and switch the NetBird UI betw
 arch=('x86_64' 'aarch64')
 url='https://github.com/@REPOSITORY@'
 license=('@SPDX@')
-depends=('glibc' 'netbird' 'iproute2' 'polkit' 'util-linux')
+install=aviary.install
+depends=('libcap' 'shadow' 'glibc' 'netbird' 'iproute2' 'polkit' 'util-linux')
 optdepends=('systemd: manage NetBird services'
             'glib2: switch the NetBird UI over D-Bus'
             'netbird-ui: open the official NetBird desktop client for a selected instance')
@@ -17,6 +18,7 @@ sha256sums=('@SHA256@')
 build() {
     cd "$srcdir/${url##*/}-$pkgver"
     export GOTOOLCHAIN=local GOPROXY=off
+    CGO_ENABLED=0 go build -trimpath -buildvcs=false -mod=readonly -o aviary-launch ./cmd/aviary-launch
     go build -trimpath -buildmode=pie -buildvcs=false -mod=readonly \
         -ldflags="-linkmode=external -extldflags '$LDFLAGS'" -o aviary ./cmd/aviary
 }
@@ -28,6 +30,7 @@ check() {
 
 package() {
     cd "$srcdir/${url##*/}-$pkgver"
+    install -Dm700 aviary-launch "$pkgdir/usr/lib/aviary/aviary-launch"
     install -Dm755 aviary "$pkgdir/usr/bin/aviary"
     install -Dm644 packaging/arch/aviary.rules "$pkgdir/usr/share/polkit-1/rules.d/50-aviary.rules"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

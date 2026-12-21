@@ -218,22 +218,6 @@ func instanceControl(ctx context.Context, c instance.Config, op string) error {
 	return nil
 }
 
-// A kernel-held lease prevents two users from claiming the same slot or
-// advanced table concurrently, including during startup before links exist.
-func lease(name string) (*os.File, error) {
-	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: "@aviary-" + name}); err != nil {
-		syscall.Close(fd)
-		return nil, fmt.Errorf("Aviary %s is already reserved or unavailable: %w", name, err)
-	}
-	return os.NewFile(uintptr(fd), name), nil
-}
-
-func slotLease(slot int) (*os.File, error) { return lease("slot-" + strconv.Itoa(slot)) }
-
 func regularUID(value string) bool {
 	id, err := strconv.ParseUint(value, 10, 32)
 	if err != nil || id == 0 || id == 65534 {

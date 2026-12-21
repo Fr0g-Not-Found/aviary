@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -24,13 +23,15 @@ import (
 
 const help = `Aviary • multiple NetBird connections for Linux
 
-  aviary add [--management-url URL] [--legacy-routing] [--external] [--dry-run] NAME
+  aviary add [--management-url URL] [--legacy-routing] [--launcher | --system | --external] [--dry-run] NAME
+  aviary service use-launcher NAME  Switch a stopped, disabled system instance to the launcher
   aviary service run NAME        Run the registered daemon in the foreground
   aviary service template        Preview the system service for this account
   aviary service authorize USER  Approve a Linux account for system services (administrator)
   aviary service approvals       List accounts with approved system templates
   aviary service revoke USER     Remove approval after stopping and disabling instances
   aviary service migrate NAME    Update an older generated systemd unit
+  aviary start NAME             Start a launcher daemon without requesting sign-in
   aviary up NAME                 Connect using browser SSO, starting a managed service if needed
   aviary down NAME               Disconnect, keeping credentials
   aviary enable|disable NAME     Enable or disable service startup at boot
@@ -122,18 +123,18 @@ func run(ctx context.Context, args []string) error {
 			return nil
 		}
 		if len(args) != 3 || !instance.ValidName(args[2]) {
-			return errors.New("usage: aviary service run|migrate NAME")
+			return errors.New("usage: aviary service run|migrate|use-launcher NAME")
 		}
 		switch args[1] {
 		case "run":
 			return foreground(ctx, store, args[2])
-		case "migrate":
-			op = "migrate"
+		case "migrate", "use-launcher":
+			op = args[1]
 			args = args[1:]
 		default:
-			return errors.New("usage: aviary service run|migrate NAME")
+			return errors.New("usage: aviary service run|migrate|use-launcher NAME")
 		}
-	case "add", "ui", "up", "down", "stop", "enable", "disable", "remove":
+	case "add", "ui", "start", "up", "down", "stop", "enable", "disable", "remove":
 	default:
 		return fmt.Errorf("unknown command %q. Run aviary help", op)
 	}
@@ -174,6 +175,9 @@ func run(ctx context.Context, args []string) error {
 		if c.Name != args[1] {
 			continue
 		}
+		if op == "use-launcher" {
+			return useLauncher(ctx, store, c)
+		}
 		if op == "migrate" {
 			if c.External || c.Account != "" {
 				return errors.New("only old user units need migration")
@@ -197,12 +201,27 @@ func run(ctx context.Context, args []string) error {
 			}
 			return ui.Open(ctx, t.gui(), known)
 		}
+		if op == "start" && !c.Launcher {
+			return errors.New("start is for launcher instances. Use aviary up to connect a managed instance")
+		}
 		if op == "down" {
 			return t.client.Down(ctx)
 		}
 		if c.Account != "" {
 			if err := systemService(ctx, store, c, op); err != nil {
 				return err
+			}
+		} else if c.Launcher {
+			switch op {
+			case "stop":
+				return stopLauncher(ctx, store, c)
+			case "up", "start":
+				if err := checkLauncher(store); err != nil {
+					return err
+				}
+			case "remove": // Archive checks the daemon lock.
+			default:
+				return errors.New("launcher instances have no boot unit")
 			}
 		} else if c.External {
 			if op != "up" && op != "remove" {
@@ -233,8 +252,8 @@ func run(ctx context.Context, args []string) error {
 			return control(ctx, "daemon-reload")
 		}
 		switch op {
-		case "up":
-			return connect(ctx, c, t.client)
+		case "up", "start":
+			return connect(ctx, c, t.client, op == "start")
 		default:
 			return instanceControl(ctx, c, op)
 		}
@@ -246,6 +265,8 @@ func add(store instance.Store, args []string) error {
 	f := flag.NewFlagSet("add", flag.ContinueOnError)
 	url := f.String("management-url", "https://api.netbird.io:443", "NetBird management URL")
 	legacy := f.Bool("legacy-routing", false, "use the main Linux table")
+	system := f.Bool("system", false, "register a managed systemd service")
+	launch := f.Bool("launcher", false, "use the group-restricted Aviary launcher")
 	external := f.Bool("external", false, "register without a systemd service")
 	dry := f.Bool("dry-run", false, "preview the service without writing files")
 	if err := f.Parse(args); err != nil {
@@ -262,7 +283,7 @@ func add(store instance.Store, args []string) error {
 		defer lock.Close()
 	}
 	c, err := store.PlanAvailable(f.Arg(0), *url, *legacy, func(n int) bool {
-		f, err := slotLease(n)
+		f, err := instance.SlotLease(n)
 		if err != nil {
 			return errors.Is(err, syscall.EADDRINUSE)
 		}
@@ -272,7 +293,17 @@ func add(store instance.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	c.External = *external
+	if *external && *launch || *system && (*external || *launch) {
+		return errors.New("choose one of --launcher, --system or --external")
+	}
+	if !*external && !*system {
+		err := checkLauncher(store)
+		if *launch && err != nil {
+			return err
+		}
+		c.Launcher = err == nil
+	}
+	c.External = *external || c.Launcher
 	var uid string
 	if !c.External {
 		u, err := currentAccount()
@@ -283,6 +314,10 @@ func add(store instance.Store, args []string) error {
 		uid = u.Uid
 	}
 	if *dry {
+		if c.Launcher {
+			fmt.Println(launcher, c.Name)
+			return nil
+		}
 		if c.External {
 			fmt.Println("aviary service run", c.Name)
 			return nil
@@ -293,24 +328,11 @@ func add(store instance.Store, args []string) error {
 	if err := store.Add(c); err != nil {
 		return err
 	}
-	if c.External {
+	if c.External && !c.Launcher {
 		fmt.Printf("Start aviary service run %s under your supervisor, then run aviary up %s\n", c.Name, c.Name)
 		return nil
 	}
-	fmt.Printf("Created %s (%s, UDP %d). To connect, run aviary up %s\n", c.Name, c.Interface(), c.Port(), c.Name)
-	return nil
-}
-
-func guardInterface(name string) error {
-	links, err := net.Interfaces()
-	if err != nil {
-		return err
-	}
-	for _, link := range links {
-		if link.Name == name {
-			return fmt.Errorf("interface %s already exists, refusing to reuse it", name)
-		}
-	}
+	fmt.Printf("Created %s (%s, UDP %d, %s). To connect, run aviary up %s\n", c.Name, c.Interface(), c.Port(), c.Manager(), c.Name)
 	return nil
 }
 
@@ -323,50 +345,24 @@ func foreground(ctx context.Context, store instance.Store, name string) error {
 		if c.Name != name {
 			continue
 		}
+		if c.Launcher {
+			return errors.New("use aviary start for launcher instances")
+		}
 		if account := os.Getenv("AVIARY_MANAGED_ACCOUNT"); account != "" {
 			u, err := currentAccount()
 			if err != nil || u.Username != account || u.Uid != os.Getenv("AVIARY_MANAGED_UID") || c.Account != account || c.External {
 				return errors.New("instance is not registered to this service account")
 			}
 		}
-		lock, err := store.LockInstance(c)
-		if err != nil {
-			return err
-		}
-		defer lock.Close()
-		slot, err := slotLease(c.Slot)
-		if err != nil {
-			return err
-		}
-		defer slot.Close()
-		var table *os.File
-		if !c.Legacy {
-			table, err = lease("routing-table-7120")
-			if err != nil {
-				return err
-			}
-			defer table.Close()
-		}
-		if err := guardInterface(c.Interface()); err != nil {
-			return err
-		}
-		if !c.Legacy {
-			if err := guardTable(ctx); err != nil {
-				return err
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return store.Exec(c, lock, slot, table)
+		return store.RunDaemon(ctx, c, ip, nil)
 	}
 	return fmt.Errorf("unknown instance %q", name)
 }
 
-func connect(ctx context.Context, c instance.Config, client netbird.Client) error {
+func connect(ctx context.Context, c instance.Config, client netbird.Client, startOnly bool) error {
 	// Starting an advanced daemon can erase another manager's live routes.
 	before, err := client.Status(ctx)
-	if err != nil && c.External {
+	if err != nil && c.External && !c.Launcher {
 		return fmt.Errorf("start aviary service run %s with your supervisor first: %w", c.Name, err)
 	}
 	if !c.Legacy && (err != nil || (before.State != "Connected" && before.State != "Connecting")) {
@@ -375,7 +371,11 @@ func connect(ctx context.Context, c instance.Config, client netbird.Client) erro
 		}
 	}
 	if err != nil {
-		if err := instanceControl(ctx, c, "start"); err != nil {
+		if c.Launcher {
+			if err := startLauncher(ctx, c.Name); err != nil {
+				return err
+			}
+		} else if err := instanceControl(ctx, c, "start"); err != nil {
 			return err
 		}
 	}
@@ -383,9 +383,12 @@ func connect(ctx context.Context, c instance.Config, client netbird.Client) erro
 	defer cancel()
 	for {
 		s, e := client.Status(ready)
+		if e == nil && startOnly {
+			return nil
+		}
 		if e == nil && s.State != "Connecting" {
 			if s.State != "Connected" {
-				if err := guardInterface(c.Interface()); err != nil {
+				if err := instance.GuardInterface(c.Interface()); err != nil {
 					return err
 				}
 				if !c.Legacy {
@@ -398,6 +401,9 @@ func connect(ctx context.Context, c instance.Config, client netbird.Client) erro
 		}
 		select {
 		case <-ready.Done():
+			if c.Launcher {
+				return fmt.Errorf("%s did not become ready. Check launcher permissions and the NetBird installation", c.Name)
+			}
 			if c.External {
 				return fmt.Errorf("%s did not become ready, check the supervisor log", c.Name)
 			}

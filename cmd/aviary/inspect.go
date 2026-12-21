@@ -38,27 +38,7 @@ func ip(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func guardTable(ctx context.Context) error {
-	for _, family := range []string{"-4", "-6"} {
-		for _, args := range [][]string{{family, "rule", "show"}, {family, "route", "show", "table", "all"}} {
-			raw, err := ip(ctx, append([]string{"-N"}, args...)...)
-			if err != nil {
-				return err
-			}
-			var entries []struct {
-				Table any `json:"table"`
-			}
-			if err := json.Unmarshal(raw, &entries); err != nil {
-				return err
-			}
-			for _, row := range entries {
-				switch fmt.Sprint(row.Table) {
-				case "7120", "netbird":
-					return errors.New("NetBird table 7120 already in use. Refusing to start another advanced session")
-				}
-			}
-		}
-	}
-	return nil
+	return instance.GuardTable(ctx, ip)
 }
 
 func routes(ctx context.Context, sources []routing.Source) ([]routing.Finding, error) {
@@ -126,6 +106,7 @@ type row struct {
 	Connected bool           `json:"connected"`
 	PeerCount int            `json:"peer_count"`
 	Mode      string         `json:"routing_mode"`
+	Manager   string         `json:"manager"`
 	Error     string         `json:"error,omitempty"`
 	Peers     []netbird.Peer `json:"peers,omitempty"`
 	Networks  string         `json:"networks,omitempty"`
@@ -134,6 +115,7 @@ type row struct {
 func read(ctx context.Context, store instance.Store, op string, args []string) error {
 	var targets []target
 	modes := map[string]string{}
+	managers := map[string]string{}
 	f := flag.NewFlagSet(op, flag.ContinueOnError)
 	js := f.Bool("json", false, "print JSON")
 	f.Func("observe", "inspect a running daemon, name=/absolute/path.sock", func(s string) error {
@@ -145,6 +127,7 @@ func read(ctx context.Context, store instance.Store, op string, args []string) e
 			return errors.New("duplicate observed name")
 		}
 		modes[t.name] = "external"
+		managers[t.name] = "observed"
 		targets = append(targets, t)
 		return nil
 	})
@@ -162,6 +145,7 @@ func read(ctx context.Context, store instance.Store, op string, args []string) e
 		for _, c := range all {
 			t := managed(store, c)
 			targets = append(targets, t)
+			managers[t.name] = c.Manager()
 			modes[t.name] = "advanced"
 			if c.Legacy {
 				modes[t.name] = "legacy"
@@ -176,7 +160,7 @@ func read(ctx context.Context, store instance.Store, op string, args []string) e
 		if f.NArg() == 1 && t.name != f.Arg(0) {
 			continue
 		}
-		r := row{Name: t.name, Mode: modes[t.name], Interface: t.iface}
+		r := row{Name: t.name, Manager: managers[t.name], Mode: modes[t.name], Interface: t.iface}
 		_, err := os.Lstat(strings.TrimPrefix(t.client.Address, "unix://"))
 		if errors.Is(err, os.ErrNotExist) {
 			r.State = "Stopped"
@@ -277,9 +261,9 @@ func read(ctx context.Context, store instance.Store, op string, args []string) e
 }
 
 func writeRows(w io.Writer, rows []row) {
-	fmt.Fprintln(w, "INSTANCE\tDAEMON\tCONNECTED\tINTERFACE\tIP\tPEERS\tROUTING")
+	fmt.Fprintln(w, "INSTANCE\tDAEMON\tCONNECTED\tINTERFACE\tIP\tPEERS\tROUTING\tMANAGER")
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%t\t%s\t%s\t%d\t%s\n", r.Name, netbird.TextField(r.State), r.Connected, netbird.TextField(r.Interface), netbird.TextField(r.IP), r.PeerCount, r.Mode)
+		fmt.Fprintf(w, "%s\t%s\t%t\t%s\t%s\t%d\t%s\t%s\n", r.Name, netbird.TextField(r.State), r.Connected, netbird.TextField(r.Interface), netbird.TextField(r.IP), r.PeerCount, r.Mode, r.Manager)
 		if r.Error != "" {
 			fmt.Fprintln(w, "  ", netbird.TextField(r.Error))
 		}

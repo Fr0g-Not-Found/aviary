@@ -1,0 +1,17 @@
+# Install the launcher locked to root first. Set capabilities last because
+# replacing the file or changing its ownership clears the capability xattr.
+post_install() {
+    local helper=/usr/lib/aviary/aviary-launch
+    if ! getent group aviary >/dev/null; then
+        groupadd --system aviary || return 1
+    fi
+    chown root:aviary "$helper" &&
+        chmod 0750 "$helper" &&
+        setcap cap_net_bind_service,cap_net_admin,cap_net_raw+ep "$helper" || return 1
+    echo 'Aviary launcher: only trusted members of the aviary group may start VPNs directly.'
+    echo 'After adding an account to the group, start a fresh login session.'
+}
+
+post_upgrade() {
+    post_install
+}

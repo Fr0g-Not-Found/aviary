@@ -78,8 +78,12 @@ func (s Store) DaemonEnv(c Config, inherited []string) []string {
 		"NB_UNCLEAN_SHUTDOWN_RESOLV_FILE="+filepath.Join(s.State(c), "resolv.conf"))
 }
 
-// Exec hands the supervisor's PID and signals directly to NetBird.
-func (s Store) Exec(c Config, locks ...*os.File) error {
+func (s Store) DaemonArgs(c Config) []string {
+	return []string{"/usr/bin/netbird", "service", "run", "--config", filepath.Join(s.State(c), "default.json"), "--daemon-addr", s.Address(c), "--log-file", "console"}
+}
+
+// execDaemon hands the launcher's PID and signals directly to NetBird.
+func (s Store) execDaemon(c Config, prepare func() error, locks ...*os.File) error {
 	config := filepath.Join(s.State(c), "default.json")
 	st, err := os.Lstat(config)
 	if err != nil {
@@ -88,8 +92,7 @@ func (s Store) Exec(c Config, locks ...*os.File) error {
 	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
 		return errors.New("expected a private NetBird default configuration")
 	}
-	const binary = "/usr/bin/netbird"
-	args := []string{binary, "service", "run", "--config", config, "--daemon-addr", s.Address(c), "--log-file", "console"}
+	args := s.DaemonArgs(c)
 	env := s.DaemonEnv(c, os.Environ())
 	// Preserve the advisory directory lock across exec, until NetBird exits.
 	for _, lock := range locks {
@@ -102,5 +105,10 @@ func (s Store) Exec(c Config, locks ...*os.File) error {
 	}
 	old := syscall.Umask(0077)
 	defer syscall.Umask(old)
-	return syscall.Exec(binary, args, env)
+	if prepare != nil {
+		if err := prepare(); err != nil {
+			return err
+		}
+	}
+	return syscall.Exec(args[0], args, env)
 }

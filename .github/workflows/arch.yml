@@ -46,6 +46,7 @@ jobs:
           path: |
             bundle/PKGBUILD
             bundle/.SRCINFO
+            bundle/aviary.install
 
   publish:
     needs: build
@@ -76,9 +77,9 @@ jobs:
           unset AUR_SSH_KEY AUR_KNOWN_HOSTS
           export GIT_SSH_COMMAND="ssh -i $keys/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keys/hosts"
           git clone ssh://aur@aur.archlinux.org/aviary.git aur
-          install -m644 recipe/PKGBUILD recipe/.SRCINFO aur/
+          install -m644 recipe/PKGBUILD recipe/.SRCINFO recipe/aviary.install aur/
           cd aur
-          git add PKGBUILD .SRCINFO
+          git add PKGBUILD .SRCINFO aviary.install
           git diff --cached --quiet && exit 0
           git -c user.name="$AUR_GIT_NAME" -c user.email="$AUR_GIT_EMAIL" commit -m "Update aviary to $TAG"
           git push origin HEAD:master

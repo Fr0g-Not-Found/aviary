@@ -10,6 +10,8 @@ version=${TAG#v}
 archive="aviary-$version.tar.gz"
 prefix="${REPOSITORY##*/}-$version"
 tar -xOf "$archive" "$prefix/LICENSE" | grep . >/dev/null || { echo 'Release must include LICENSE' >&2; exit 1; }
+tar -xOf "$archive" "$prefix/packaging/arch/aviary.install" >aviary.install
+test -s aviary.install
 sha=$(sha256sum "$archive")
 sed -e "s|@VERSION@|$version|g" -e "s|@REPOSITORY@|$REPOSITORY|g" \
     -e "s|@SPDX@|$SPDX_LICENSE|g" -e "s|@SHA256@|${sha%% *}|g" \

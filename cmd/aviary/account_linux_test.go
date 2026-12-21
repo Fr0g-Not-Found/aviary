@@ -32,11 +32,11 @@ func TestSystemService(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	call("add", "--dry-run", "lab")
+	call("add", "--system", "--dry-run", "lab")
 	if _, err := os.Stat(os.Getenv("XDG_STATE_HOME")); !os.IsNotExist(err) {
 		t.Fatal("dry run changed state")
 	}
-	call("add", "lab")
+	call("add", "--system", "lab")
 	if _, err := os.Stat(os.Getenv("XDG_CONFIG_HOME")); !os.IsNotExist(err) {
 		t.Fatal("unexpected user service")
 	}
@@ -99,7 +99,7 @@ func TestAccountBoundary(t *testing.T) {
 	if verifyTemplate("alice", "1234") == nil {
 		t.Fatal("edited template accepted")
 	}
-	if err := run(context.Background(), []string{"add", "lab"}); err != nil {
+	if err := run(context.Background(), []string{"add", "--system", "lab"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("AVIARY_MANAGED_ACCOUNT", "bob")
@@ -108,12 +108,12 @@ func TestAccountBoundary(t *testing.T) {
 	}
 }
 func TestLease(t *testing.T) {
-	f, err := lease("test-" + filepath.Base(t.TempDir()) + "-test")
+	f, err := instance.Lease("test-" + filepath.Base(t.TempDir()) + "-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if other, err := lease(f.Name()); err == nil {
+	if other, err := instance.Lease(f.Name()); err == nil {
 		other.Close()
 		t.Fatal("double lease")
 	}
