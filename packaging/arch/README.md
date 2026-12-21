@@ -1,6 +1,6 @@
 # Aviary on Arch Linux
 
-The Arch package includes the Aviary CLI, a group-restricted launcher and a polkit rule for system service DNS. The desktop client is optional.
+The Arch package includes the Aviary CLI, a group-restricted launcher and a polkit rule for systemd-resolved. The desktop client is optional.
 
 ## Contents
 
@@ -52,7 +52,9 @@ An administrator can also run `sudo /usr/bin/aviary service authorize alex` for 
 
 The [service configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) limits the service to `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_NET_BIND_SERVICE`. The system service checks the instance, drops ambient privileges for route lookups and replaces itself with NetBird. Normal CLI and desktop use receives no capabilities from Aviary. Service management follows the host’s administrator policy.
 
-The [polkit rule](https://man.archlinux.org/man/polkit.8.en) authorizes the matching system service to update per-link DNS through systemd-resolved. It checks the service identity and `NoNewPrivileges`. Older polkit versions without these properties use the host’s usual policy. Verify private DNS by resolving a peer name on each network. The rule does not restrict updates to a particular interface.
+The [polkit rule](https://man.archlinux.org/man/polkit.8.en) allows members of the `aviary` group to update systemd-resolved without another password prompt. Any process running under a member account can set DNS servers, domains, the DNS default route, DNSSEC and DNS over TLS on any interface, revert interface settings and flush the system DNS cache. The same actions are allowed for a matching system service with `NoNewPrivileges` even when its account is outside the group. Service management still requires the host’s normal authorization.
+
+Verify private DNS by resolving a peer name on each network. Run `bash tests/resolved.sh` on an Arch development machine with subordinate UID and GID mappings, D-Bus, polkit, systemd-resolved and Python to test two private domains in an isolated network. The test uses local DNS responders and does not connect to a NetBird account.
 
 Before removing the package or retiring an account, disable and stop each instance. Check `systemctl list-units 'aviary-alex@*'` and `systemctl list-unit-files 'aviary-alex@*'` for remaining services. Run `sudo /usr/bin/aviary service revoke alex` and confirm the account is gone from `aviary service approvals`. Removing the template leaves the account’s profiles intact. Do this before reusing a username or UID.
 

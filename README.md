@@ -54,7 +54,7 @@ Aviary uses `sg` or a compatible `newgrp` to start the launcher before your next
 
 Run `aviary up lab` to start and connect. NetBird may still require browser sign-in. The launcher replaces itself with NetBird. It provides no automatic restart or boot service. Depending on login policy, logging out may terminate the daemon. Use `aviary status` to see the manager for each instance.
 
-The packaged DNS rule covers managed system services. Launcher instances rely on the host resolver and its permissions. Check [private DNS](#private-dns) before relying on private hostnames.
+On hosts using systemd-resolved, the Arch package lets members of the `aviary` group configure DNS on any network interface and flush the system DNS cache. This applies to all processes running as a member. The launcher does not require a systemd service. Other resolvers use NetBird’s native integration and the host’s permissions. Check [private DNS](#private-dns) before relying on private hostnames.
 
 ### Switch an existing instance
 
@@ -204,7 +204,7 @@ The local build can inspect existing services and run externally managed instanc
 
 For launcher packages, build `CGO_ENABLED=0 go build -trimpath -o aviary-launch ./cmd/aviary-launch`. The package manager must apply [launcher permissions](packaging/arch/README.md#launcher-permissions) on installation and upgrade. The helper uses local account and group records, the account’s default state directory, Linux ambient capabilities, procfs, `/usr/bin/ip` and `/usr/bin/netbird`.
 
-For systemd integration, package the binary as root-owned `/usr/bin/aviary` and install the [DNS policy](packaging/arch/aviary.rules) as `/usr/share/polkit-1/rules.d/50-aviary.rules`. The default setup uses polkit and `setpriv` from util-linux. See [Network permissions](packaging/arch/README.md#network-permissions) for the capabilities required by the daemon.
+Package the binary as root-owned `/usr/bin/aviary`. For systemd-resolved, install the [DNS policy](packaging/arch/aviary.rules) as `/usr/share/polkit-1/rules.d/50-aviary.rules` for both launcher and service instances. The default setup uses polkit and `setpriv` from util-linux. See [Network permissions](packaging/arch/README.md#network-permissions) for the capabilities required by the daemon.
 
 UI switching requires `/usr/bin/netbird-ui`, a graphical session with a private `XDG_RUNTIME_DIR`, session D-Bus, `gdbus` from GLib, `ss` and Linux pidfd support. The CLI and desktop integration were tested with NetBird 0.85.1.
 
@@ -225,7 +225,7 @@ CGO_ENABLED=0 go build -o .build/aviary-launch ./cmd/aviary-launch
 bash tests/launcher.sh
 ```
 
-Run `node tests/policy.js` with Node.js to check the polkit rule against simulated callers. See the [Arch packaging guide](packaging/arch/README.md) for release builds and AUR publication.
+Run `node tests/policy.js` with Node.js to check the polkit rule against simulated callers. Run `bash tests/resolved.sh` on Arch to verify the policy with real polkit and systemd-resolved processes on a private D-Bus and two isolated DNS domains. See the [Arch packaging guide](packaging/arch/README.md) for release builds and AUR publication.
 
 ## License
 

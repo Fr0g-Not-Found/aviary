@@ -8,15 +8,16 @@ polkit.addRule(function(action, subject) {
         return typeof unit === "string" && unit.indexOf(prefix) === 0 &&
             /^[a-z][a-z0-9-]{0,23}\.service$/.test(unit.slice(prefix.length));
     }
-    // Only a daemon running inside the matching hardened system service
-    // may configure resolved. Older polkit versions fall back to host policy.
-    if (!ownInstance(subject.system_unit) || subject.no_new_privileges !== true)
-        return;
     var dns = "org.freedesktop.resolve1.";
     var operations = [
         "set-dns-servers", "set-domains", "set-default-route",
-        "set-dnssec", "set-dns-over-tls", "revert"
+        "set-dnssec", "set-dns-over-tls", "revert", "flush-caches"
     ];
-    if (action.id.indexOf(dns) === 0 && operations.indexOf(action.id.slice(dns.length)) !== -1)
+    if (action.id.indexOf(dns) !== 0 || operations.indexOf(action.id.slice(dns.length)) === -1)
+        return;
+    // Launcher instances have no dedicated system unit. The administrator
+    // trusts members of the launcher group with these host-wide DNS actions.
+    if ((ownInstance(subject.system_unit) && subject.no_new_privileges === true) ||
+        subject.isInGroup("aviary"))
         return polkit.Result.YES;
 });
