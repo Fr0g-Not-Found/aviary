@@ -44,13 +44,13 @@ See [Build and test](#build-and-test) for the source build and package requireme
 
 The launcher starts NetBird under your Linux account without calling systemd or asking for administrator approval on each start. Check `aviary help` for `--launcher` before following these steps. Version 0.1.0 predates this option.
 
-The package must provide a root-owned launcher restricted to the `aviary` group. Only add trusted users. Members can affect routes, firewall rules and DNS for the entire computer. An administrator can add the current user once with the following command on systems with `usermod`.
+The package must provide a root-owned launcher restricted to the `aviary` group. Only add trusted users. Members can affect routes, firewall rules and DNS for the entire computer. On the first `aviary up` or `aviary start`, the CLI requests administrator approval through polkit to add the calling account. Cancelling leaves the instance registered and disconnected. On systems without a graphical authentication agent, an administrator can add the user manually. Run this from the intended account on systems with `usermod`.
 
 ```sh
 sudo usermod -aG aviary "$(id -un)"
 ```
 
-Log out of the desktop completely and log back in. Confirm that `id -nG` includes `aviary`. Run Aviary as your normal user. Use `aviary add --launcher lab` to require the launcher. Plain `aviary add lab` selects it automatically when accessible with the default state directory. Otherwise it registers a systemd instance. Use `--system` to request systemd explicitly or `--external` for a separate service manager.
+Aviary uses `sg` or a compatible `newgrp` to start the launcher before your next login. If these are unavailable, log out completely and log back in. Confirm that `id -nG` includes `aviary` after a fresh login. Run Aviary as your normal user. Use `aviary add --launcher lab` to require the launcher. Plain `aviary add lab` selects it automatically when installed with the default state directory. Without the launcher it registers a systemd instance. Use `--system` to request systemd explicitly or `--external` for a separate service manager.
 
 Run `aviary up lab` to start and connect. NetBird may still require browser sign-in. The launcher replaces itself with NetBird. It provides no automatic restart or boot service. Depending on login policy, logging out may terminate the daemon. Use `aviary status` to see the manager for each instance.
 

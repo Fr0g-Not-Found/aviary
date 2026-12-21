@@ -17,6 +17,7 @@ ln -s /real/lib /tmp/lib
 ln -s /real/lib /tmp/lib64
 ln -s /real/bin /tmp/bin
 ln -s /real/bin /tmp/usr/bin
+ln -s /real/bin /tmp/usr/sbin
 ln -s /real/lib /tmp/usr/lib64
 find /usr/lib -maxdepth 1 \( -name "*.so*" -o -name "python3*" \) -printf "/real/lib/%f\0" | xargs -0 ln -sf -t /tmp/usr/lib/
 echo 'root:x:0:0::/root:/bin/sh
@@ -45,11 +46,16 @@ chroot /tmp /usr/bin/env -i PATH=/usr/bin:/bin /bin/bash -ec '
     source /install
     post_install
     getent group aviary
-    usermod -aG aviary lab
     setcap -r /usr/lib/aviary/aviary-launch
     post_upgrade
-    id -nG lab | grep -w aviary
 '
+# Mirror the distribution's newgrp in the disposable UID namespace.
+install -m4755 /usr/bin/newgrp /tmp/newgrp
+mount --bind /tmp/newgrp /tmp/real/bin/newgrp
+# Simulate a declined request without access to the desktop auth agent.
+printf '#!/bin/sh\nexit 126\n' >/tmp/deny
+chmod +x /tmp/deny
+mount --bind /tmp/deny /tmp/real/bin/pkexec
 # Only the migration test may query the old system manager.
 cat >/tmp/systemctl <<'CONTROL'
 #!/bin/sh
@@ -70,11 +76,20 @@ def run(*args,allow=True,member=True,env=None):
 assert [x["ifname"] for x in json.loads(sp.check_output(["ip","-j","link"]))]==["lo"]
 assert not sp.check_output(["getcap","/usr/bin/netbird","/aviary"])
 assert "denied" in run(helper,"lab",member=False,allow=False).lower()
-assert "membership" in run("/aviary","add","--launcher","lab",member=False,allow=False)
+run("/aviary","add","lab",member=False)
+assert "enrollment failed" in run("/aviary","start","lab",member=False,allow=False)
+assert "lab" not in sp.check_output(["getent","group","aviary"],text=True)
+for uid in ["","0","999","65534","1000x"]:
+    assert sp.run(["/aviary","service","enroll"],env=dict(os.environ,PKEXEC_UID=uid),capture_output=True).returncode!=0
+assert sp.run(["/aviary","service","enroll","other"],env=dict(os.environ,PKEXEC_UID="1000"),capture_output=True).returncode!=0
+sp.check_call(["/aviary","service","enroll"],env=dict(os.environ,PKEXEC_UID="1000"))
+assert sp.check_output(["getent","group","aviary"],text=True).strip().endswith(":lab")
+run("/aviary","start","lab",member=False)
+run("/aviary","stop","lab",member=False)
+print("OK: denied request, caller-only enrollment and launch before next login",flush=True)
 assert "unknown" in run(helper,"missing",allow=False)
 for args in [["../lab"],["lab","--config","foo"],["--help"]]:
     assert "expected one" in run(helper,*args,allow=False)
-run("/aviary","add","lab")
 run("/aviary","add","--legacy-routing","--launcher","second")
 run("/aviary","add","--legacy-routing","--external","external")
 assert "not registered" in run(helper,"external",allow=False)

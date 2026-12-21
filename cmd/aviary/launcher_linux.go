@@ -20,15 +20,15 @@ import (
 const launcher = "/usr/lib/aviary/aviary-launch"
 
 func checkLauncher(store instance.Store) error {
+	if err := verifyLauncher(); err != nil {
+		return err
+	}
 	u, err := currentAccount()
 	if err != nil {
 		return err
 	}
 	if filepath.Dir(store.Root) != filepath.Join(u.HomeDir, ".local/state") {
 		return errors.New("launcher requires the account's default state directory")
-	}
-	if err := syscall.Access(launcher, 1); err != nil {
-		return fmt.Errorf("check the installed Aviary launcher and your aviary group membership (log in again after joining): %w", err)
 	}
 	return nil
 }
@@ -41,7 +41,11 @@ func startLauncher(ctx context.Context, name string) error {
 		return err
 	}
 	defer r.Close()
-	cmd := exec.Command(launcher, name)
+	cmd, err := launcherCommand(ctx, name)
+	if err != nil {
+		w.Close()
+		return err
+	}
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

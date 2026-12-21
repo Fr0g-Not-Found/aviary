@@ -94,6 +94,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	op := args[0]
 	if op == "service" {
+		if len(args) == 2 && args[1] == "enroll" {
+			return enrollCaller(ctx)
+		}
 		if len(args) == 2 && args[1] == "approvals" {
 			return approvals()
 		}
@@ -298,7 +301,7 @@ func add(store instance.Store, args []string) error {
 	}
 	if !*external && !*system {
 		err := checkLauncher(store)
-		if *launch && err != nil {
+		if err != nil && (*launch || !errors.Is(err, os.ErrNotExist)) {
 			return err
 		}
 		c.Launcher = err == nil
